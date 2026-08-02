@@ -267,11 +267,18 @@ Commands:
 Usage: dutil convert table
 
 Flags:
-  -h, --help             Show context-sensitive help.
-      --version          Show version
+  -h, --help                   Show context-sensitive help.
+      --version                Show version
 
-  -f, --from="entity"    Type of JSON structure to convert to table
+  -f, --from="entity"          Type of JSON structure to convert to table
+      --max-table-rows=1000    Maximum rows buffered per rendered table;
+                               longer same-schema runs are split into multiple
+                               tables to bound memory usage (<=0: unlimited)
 ```
+
+To keep memory usage bounded for large streams, at most `--max-table-rows` rows are buffered per table: longer runs of same-schema rows are rendered as multiple consecutive tables, and column widths are computed per table. Pass `--max-table-rows=0` to render each same-schema run as a single table regardless of size.
+
+Keys with a namespace render a single leading `Namespace` column, sourced from the leaf key.
 
 #### dutil convert key
 
@@ -279,11 +286,13 @@ Flags:
 Usage: dutil convert key
 
 Flags:
-  -h, --help            Show context-sensitive help.
-      --version         Show version
+  -h, --help                Show context-sensitive help.
+      --version             Show version
 
-      --from="auto"     Source key format
-      --to="encoded"    Result key format
+      --from="auto"         Source key format
+      --to="encoded"        Result key format
+  -n, --namespace=STRING    Override Cloud Datastore namespace for the whole key
+                            path (empty value is ignored)
 ```
 
 ## Format

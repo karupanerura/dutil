@@ -2,8 +2,10 @@ package convert
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -16,7 +18,7 @@ import (
 type KeyCommand struct {
 	From      string `name:"from" enum:"json,gql,encoded,proto,auto" default:"auto" help:"Source key format"`
 	To        string `name:"to" enum:"json,gql,encoded,proto" default:"encoded" help:"Result key format"`
-	Namespace string `short:"n" name:"namespace" help:"Override Cloud Datastore namespace" optional:""`
+	Namespace string `short:"n" name:"namespace" help:"Override Cloud Datastore namespace for the whole key path (empty value is ignored)" optional:""`
 }
 
 func (r *KeyCommand) Run(ctx context.Context, opts command.GlobalOptions) error {
@@ -35,7 +37,7 @@ func (r *KeyCommand) Run(ctx context.Context, opts command.GlobalOptions) error 
 
 		// override namespace
 		if r.Namespace != "" {
-			key.Namespace = r.Namespace
+			key.SetNamespace(r.Namespace)
 		}
 
 		err = writer.Write(key)
@@ -70,32 +72,73 @@ func newKeyReader(format string, reader io.Reader) (keyReader, error) {
 	}
 }
 
+// detectFormat inspects the first four significant bytes of the stream to
+// decide the key format. Leading whitespace (spaces, tabs, CR, LF) is skipped
+// and consumed so the downstream reader starts at the first record. Whitespace
+// after the stream head is, as before, the per-format parser's business.
 func detectFormat(reader io.Reader) (string, io.Reader, error) {
+	br := bufio.NewReader(reader)
+	for {
+		b, err := br.ReadByte()
+		if err != nil {
+			// Whitespace-only input has no record, like empty input: io.EOF.
+			return "", nil, err
+		}
+		if b != ' ' && b != '\t' && b != '\r' && b != '\n' {
+			if err := br.UnreadByte(); err != nil {
+				return "", nil, err
+			}
+			break
+		}
+	}
+
 	var buffer [4]byte
-	if _, err := io.ReadFull(reader, buffer[:]); err != nil {
+	if _, err := io.ReadFull(br, buffer[:]); err != nil {
 		return "", nil, err
 	}
 
 	header := string(buffer[:])
 	if header[0] == '{' {
-		return "json", io.MultiReader(strings.NewReader(header), reader), nil
+		return "json", io.MultiReader(strings.NewReader(header), br), nil
 	}
 	if header[3] == '(' {
-		return "gql", io.MultiReader(strings.NewReader(header), reader), nil
+		return "gql", io.MultiReader(strings.NewReader(header), br), nil
 	}
 	if header[0] == 'p' && header[1] == 'a' && ((header[2] == 'r' && header[3] == 't') || (header[2] == 't' && header[3] == 'h')) {
-		return "proto", io.MultiReader(strings.NewReader(header), reader), nil
+		return "proto", io.MultiReader(strings.NewReader(header), br), nil
 	}
-	return "encoded", io.MultiReader(strings.NewReader(header), reader), nil
+	return "encoded", io.MultiReader(strings.NewReader(header), br), nil
 }
 
 type jsonKeyReader struct {
 	decoder *json.Decoder
 }
 
-func (r *jsonKeyReader) Read() (key *datastore.Key, err error) {
-	err = r.decoder.Decode(&key)
-	return
+func (r *jsonKeyReader) Read() (*datastore.Key, error) {
+	var key *datastore.Key
+	if err := r.decoder.Decode(&key); err != nil {
+		return nil, err
+	}
+	if key == nil {
+		// A JSON null would otherwise flow through as a nil key and either
+		// serialize as literal null or crash the other writers.
+		return nil, errors.New("invalid key: JSON null")
+	}
+	return key, nil
+}
+
+// readFullLine reads the next newline-terminated record without truncating
+// records longer than the bufio.Reader's internal buffer, unlike ReadLine.
+// The trailing "\n" or "\r\n" is stripped. A final unterminated record is
+// returned with a nil error; the following call reports io.EOF.
+func readFullLine(reader *bufio.Reader) ([]byte, error) {
+	line, err := reader.ReadBytes('\n')
+	if err != nil && (len(line) == 0 || !errors.Is(err, io.EOF)) {
+		return nil, err
+	}
+	line = bytes.TrimSuffix(line, []byte{'\n'})
+	line = bytes.TrimSuffix(line, []byte{'\r'})
+	return line, nil
 }
 
 type gqlKeyReader struct {
@@ -104,7 +147,7 @@ type gqlKeyReader struct {
 }
 
 func (r *gqlKeyReader) Read() (*datastore.Key, error) {
-	line, _, err := r.reader.ReadLine()
+	line, err := readFullLine(r.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +159,7 @@ type encodedKeyReader struct {
 }
 
 func (r *encodedKeyReader) Read() (*datastore.Key, error) {
-	line, _, err := r.reader.ReadLine()
+	line, err := readFullLine(r.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +171,7 @@ type protoKeyReader struct {
 }
 
 func (r *protoKeyReader) Read() (*datastore.Key, error) {
-	line, _, err := r.reader.ReadLine()
+	line, err := readFullLine(r.reader)
 	if err != nil {
 		return nil, err
 	}

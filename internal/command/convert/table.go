@@ -19,7 +19,8 @@ import (
 )
 
 type TableCommand struct {
-	From string `name:"from" short:"f" enum:"key,entity,explain" default:"entity" help:"Type of JSON structure to convert to table"`
+	From         string `name:"from" short:"f" enum:"key,entity,explain" default:"entity" help:"Type of JSON structure to convert to table"`
+	MaxTableRows int    `name:"max-table-rows" default:"1000" help:"Maximum rows buffered per rendered table; longer same-schema runs are split into multiple tables to bound memory usage (<=0: unlimited)"`
 }
 
 func (r *TableCommand) Run(ctx context.Context, opts command.GlobalOptions) error {
@@ -34,7 +35,7 @@ func (r *TableCommand) Run(ctx context.Context, opts command.GlobalOptions) erro
 	}
 
 	decoder := json.NewDecoder(opts.Stdin)
-	for table, err := range buildTables(iterate(decoder)) {
+	for table, err := range buildTables(iterate(decoder), r.MaxTableRows) {
 		if err != nil {
 			return err
 		}
@@ -54,13 +55,21 @@ func (e *tableEntry) push(e2 tableEntry) {
 }
 
 type tableBuilder struct {
-	header []string
-	table  *texttable.TextTable
+	header  []string
+	table   *texttable.TextTable
+	maxRows int
+	rows    int
 }
 
-func buildTables(iter iter.Seq2[tableEntry, error]) iter.Seq2[*texttable.TextTable, error] {
+// buildTables groups consecutive same-schema entries into tables. A table is
+// completed when the header schema changes, when it reaches maxRows rows, or
+// at the end of the input. Because texttable buffers every row until Draw,
+// maxRows bounds memory usage independently of the number of same-schema
+// input rows; maxRows <= 0 disables the limit. Column widths are computed per
+// emitted table.
+func buildTables(iter iter.Seq2[tableEntry, error], maxRows int) iter.Seq2[*texttable.TextTable, error] {
 	return func(yield func(*texttable.TextTable, error) bool) {
-		b := tableBuilder{}
+		b := tableBuilder{maxRows: maxRows}
 		for entry, err := range iter {
 			if err != nil {
 				yield(nil, err)
@@ -85,7 +94,13 @@ func (b *tableBuilder) buildTable(e tableEntry) *texttable.TextTable {
 	}
 
 	if slices.Equal(b.header, e.Header) {
+		if b.maxRows > 0 && b.rows >= b.maxRows {
+			completed := b.table
+			b.initTable(e)
+			return completed
+		}
 		b.table.AddRow(e.Row...)
+		b.rows++
 		return nil
 	} else {
 		completed := b.table
@@ -99,6 +114,7 @@ func (b *tableBuilder) initTable(e tableEntry) {
 	b.table.SetHeader(e.Header...)
 	b.table.AddRow(e.Row...)
 	b.header = e.Header
+	b.rows = 1
 }
 
 type jsonReader[T any] struct {
@@ -140,21 +156,27 @@ func keyToTableEntryIter(decoder *json.Decoder) iter.Seq2[tableEntry, error] {
 }
 
 func keyToTableEntry(key *datastore.Key) (entry tableEntry) {
+	// A key path lives in a single partition, so render one Namespace column
+	// from the leaf key, which is the authoritative source (as in Key.ToProto
+	// and Key.String).
+	namespace := key.Namespace
 	for key != nil {
-		var value string
 		if key.ID != 0 {
 			entry.Header = append(entry.Header, "ID", "Kind")
-			value = strconv.FormatInt(key.ID, 10)
+			entry.Row = append(entry.Row, strconv.FormatInt(key.ID, 10), key.Kind)
 		} else if key.Name != "" {
 			entry.Header = append(entry.Header, "Name", "Kind")
-			value = key.Name
+			entry.Row = append(entry.Row, key.Name, key.Kind)
+		} else {
+			// Incomplete key: emit Kind only, keeping Header and Row aligned.
+			entry.Header = append(entry.Header, "Kind")
+			entry.Row = append(entry.Row, key.Kind)
 		}
-		if key.Namespace != "" {
-			entry.Header = append(entry.Header, "Namespace")
-			entry.Row = append(entry.Row, key.Namespace)
-		}
-		entry.Row = append(entry.Row, value, key.Kind)
 		key = key.Parent
+	}
+	if namespace != "" {
+		entry.Header = append(entry.Header, "Namespace")
+		entry.Row = append(entry.Row, namespace)
 	}
 	slices.Reverse(entry.Header)
 	slices.Reverse(entry.Row)
@@ -249,7 +271,7 @@ func appendToTableEntryFromProperty(entry *tableEntry, prefix string, prop datas
 		default:
 			panic(fmt.Sprintf("unexpected entity value type: %T", v.Value))
 		}
-		appendToTableEntryFromProperties(entry, prop.Name+".", properties)
+		appendToTableEntryFromProperties(entry, prefix+prop.Name+".", properties)
 		return
 
 	case datastore.FloatType:
