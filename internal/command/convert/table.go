@@ -255,7 +255,7 @@ func appendToTableEntryFromProperty(entry *tableEntry, prefix string, prop datas
 		default:
 			panic(fmt.Sprintf("unexpected entity value type: %T", v.Value))
 		}
-		appendToTableEntryFromProperties(entry, prop.Name+".", properties)
+		appendToTableEntryFromProperties(entry, prefix+prop.Name+".", properties)
 		return
 
 	case datastore.FloatType:

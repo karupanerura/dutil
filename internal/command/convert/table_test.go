@@ -177,6 +177,48 @@ func TestTableCommand_Run(t *testing.T) {
 		}
 	})
 
+	t.Run("FromEntityWithNestedEmbeddedEntities", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"a","type":"entity","value":[{"name":"b","type":"entity","value":[{"name":"c","type":"string","value":"deep"}]}]}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+-------+
+| Kind | Name | a.b.c |
++------+------+-------+
+| Foo  | foo  | deep  |
++------+------+-------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from nested embedded entities: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithArrayOfEmbeddedEntities", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"arr","type":"array","value":[{"type":"entity","value":[{"name":"v","type":"string","value":"x"}]},{"type":"entity","value":[{"name":"v","type":"string","value":"y"}]}]}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+----------+----------+
+| Kind | Name | arr[0].v | arr[1].v |
++------+------+----------+----------+
+| Foo  | foo  | x        | y        |
++------+------+----------+----------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from array of embedded entities: %s", df)
+		}
+	})
+
 	t.Run("FromEntityWithKeyedEmbeddedEntity", func(t *testing.T) {
 		t.Parallel()
 
