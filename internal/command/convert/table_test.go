@@ -60,6 +60,46 @@ func TestTableCommand_Run(t *testing.T) {
 		}
 	})
 
+	t.Run("FromKeyChunked", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(strings.Join([]string{
+			`{"kind":"Foo","name":"n1"}`,
+			`{"kind":"Foo","name":"n2"}`,
+			`{"kind":"Foo","name":"n3"}`,
+			`{"kind":"Foo","name":"n4"}`,
+			`{"kind":"Foo","name":"n5"}`,
+		}, "\n"))
+
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "key", MaxTableRows: 2}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+
+| Kind | Name |
++------+------+
+| Foo  | n1   |
+| Foo  | n2   |
++------+------+
++------+------+
+| Kind | Name |
++------+------+
+| Foo  | n3   |
+| Foo  | n4   |
++------+------+
++------+------+
+| Kind | Name |
++------+------+
+| Foo  | n5   |
++------+------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected chunked table convert from key: %s", df)
+		}
+	})
+
 	t.Run("FromKeyWithNamespace", func(t *testing.T) {
 		t.Parallel()
 
