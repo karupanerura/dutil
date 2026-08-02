@@ -189,6 +189,69 @@ func TestKeyCommand_Run_LongRecords(t *testing.T) {
 	})
 }
 
+func TestKeyCommand_Run_RejectsEmptyKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cmd     convert.KeyCommand
+		input   string
+		wantMsg string
+	}{
+		{
+			name:    "empty proto key",
+			cmd:     convert.KeyCommand{From: "proto", To: "json"},
+			input:   url.QueryEscape(`partition_id: { namespace_id: "ns1" }`) + "\n",
+			wantMsg: "empty path",
+		},
+		{
+			name:    "blank proto line",
+			cmd:     convert.KeyCommand{From: "proto", To: "json"},
+			input:   "\n",
+			wantMsg: "empty path",
+		},
+		{
+			name:    "JSON null key",
+			cmd:     convert.KeyCommand{From: "json", To: "json"},
+			input:   "null\n",
+			wantMsg: "null",
+		},
+		{
+			name:    "JSON null key with gql output",
+			cmd:     convert.KeyCommand{From: "json", To: "gql"},
+			input:   "null\n",
+			wantMsg: "null",
+		},
+		{
+			name:    "JSON null key with namespace override",
+			cmd:     convert.KeyCommand{From: "json", To: "json", Namespace: "ns1"},
+			input:   "null\n",
+			wantMsg: "null",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout strings.Builder
+			err := tt.cmd.Run(t.Context(), command.GlobalOptions{
+				Stdin:  strings.NewReader(tt.input),
+				Stdout: &stdout,
+			})
+			if err == nil {
+				t.Fatalf("Run() = nil, want an error; output %q", stdout.String())
+			}
+			if !strings.Contains(err.Error(), tt.wantMsg) {
+				t.Errorf("Run() error = %q, want it to contain %q", err, tt.wantMsg)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("Run() wrote %q, want no output", stdout.String())
+			}
+		})
+	}
+}
+
 func TestKeyCommand_Run_AutoFormatRejectsIncompleteDetectionPrefix(t *testing.T) {
 	t.Parallel()
 

@@ -1,6 +1,7 @@
 package datastore
 
 import (
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -129,7 +130,11 @@ func ParseTextProtoKey(b []byte) (*Key, error) {
 	if err := prototext.Unmarshal(b, &key); err != nil {
 		return nil, err
 	}
-	return FromProtoKey(&key), nil
+	target := FromProtoKey(&key)
+	if target == nil {
+		return nil, errors.New("proto key has an empty path")
+	}
+	return target, nil
 }
 
 func FromProtoKey(src *datastorepb.Key) *Key {

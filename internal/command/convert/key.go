@@ -114,9 +114,17 @@ type jsonKeyReader struct {
 	decoder *json.Decoder
 }
 
-func (r *jsonKeyReader) Read() (key *datastore.Key, err error) {
-	err = r.decoder.Decode(&key)
-	return
+func (r *jsonKeyReader) Read() (*datastore.Key, error) {
+	var key *datastore.Key
+	if err := r.decoder.Decode(&key); err != nil {
+		return nil, err
+	}
+	if key == nil {
+		// A JSON null would otherwise flow through as a nil key and either
+		// serialize as literal null or crash the other writers.
+		return nil, errors.New("invalid key: JSON null")
+	}
+	return key, nil
 }
 
 // readFullLine reads the next newline-terminated record without truncating
