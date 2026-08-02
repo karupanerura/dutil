@@ -60,6 +60,87 @@ func TestTableCommand_Run(t *testing.T) {
 		}
 	})
 
+	t.Run("FromKeyWithNamespace", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(strings.Join([]string{
+			`{"kind":"Foo","name":"FooName1","namespace":"ns1"}`,
+			`{"kind":"Foo","name":"FooName2","namespace":"ns1"}`,
+			`{"kind":"Baz","name":"BazName1","namespace":"ns1","parent":{"kind":"Foo","name":"FooName1","namespace":"ns1"}}`,
+			`{"kind":"Baz","name":"BazName2","namespace":"ns1","parent":{"kind":"Foo","name":"FooName2","namespace":"ns1"}}`,
+		}, "\n"))
+
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "key"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+-----------+------+----------+
+| Namespace | Kind | Name     |
++-----------+------+----------+
+| ns1       | Foo  | FooName1 |
+| ns1       | Foo  | FooName2 |
++-----------+------+----------+
++-----------+------+----------+------+----------+
+| Namespace | Kind | Name     | Kind | Name     |
++-----------+------+----------+------+----------+
+| ns1       | Foo  | FooName1 | Baz  | BazName1 |
+| ns1       | Foo  | FooName2 | Baz  | BazName2 |
++-----------+------+----------+------+----------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from namespaced key: %s", df)
+		}
+	})
+
+	t.Run("FromIncompleteKey", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(strings.Join([]string{
+			`{"kind":"Foo"}`,
+			`{"kind":"Bar"}`,
+		}, "\n"))
+
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "key"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+
+| Kind |
++------+
+| Foo  |
+| Bar  |
++------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from incomplete key: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithNamespacedKey", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo","namespace":"ns1"},"properties":[{"name":"value","type":"string","value":"bar"}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+-----------+------+------+-------+
+| Namespace | Kind | Name | value |
++-----------+------+------+-------+
+| ns1       | Foo  | foo  | bar   |
++-----------+------+------+-------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from entity with namespaced key: %s", df)
+		}
+	})
+
 	t.Run("FromMissingEntity", func(t *testing.T) {
 		t.Parallel()
 

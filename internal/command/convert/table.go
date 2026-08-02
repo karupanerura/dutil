@@ -140,21 +140,27 @@ func keyToTableEntryIter(decoder *json.Decoder) iter.Seq2[tableEntry, error] {
 }
 
 func keyToTableEntry(key *datastore.Key) (entry tableEntry) {
+	// A key path lives in a single partition, so render one Namespace column
+	// from the leaf key, which is the authoritative source (as in Key.ToProto
+	// and Key.String).
+	namespace := key.Namespace
 	for key != nil {
-		var value string
 		if key.ID != 0 {
 			entry.Header = append(entry.Header, "ID", "Kind")
-			value = strconv.FormatInt(key.ID, 10)
+			entry.Row = append(entry.Row, strconv.FormatInt(key.ID, 10), key.Kind)
 		} else if key.Name != "" {
 			entry.Header = append(entry.Header, "Name", "Kind")
-			value = key.Name
+			entry.Row = append(entry.Row, key.Name, key.Kind)
+		} else {
+			// Incomplete key: emit Kind only, keeping Header and Row aligned.
+			entry.Header = append(entry.Header, "Kind")
+			entry.Row = append(entry.Row, key.Kind)
 		}
-		if key.Namespace != "" {
-			entry.Header = append(entry.Header, "Namespace")
-			entry.Row = append(entry.Row, key.Namespace)
-		}
-		entry.Row = append(entry.Row, value, key.Kind)
 		key = key.Parent
+	}
+	if namespace != "" {
+		entry.Header = append(entry.Header, "Namespace")
+		entry.Row = append(entry.Row, namespace)
 	}
 	slices.Reverse(entry.Header)
 	slices.Reverse(entry.Row)
