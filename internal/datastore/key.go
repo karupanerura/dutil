@@ -19,6 +19,14 @@ type Key struct {
 	Namespace string `json:"namespace,omitempty"`
 }
 
+// SetNamespace sets namespace on the key and all of its ancestors so the
+// whole key path stays in a single partition.
+func (k *Key) SetNamespace(namespace string) {
+	for ; k != nil; k = k.Parent {
+		k.Namespace = namespace
+	}
+}
+
 func (k *Key) ToDatastore() *datastore.Key {
 	key := &datastore.Key{
 		Kind:      k.Kind,

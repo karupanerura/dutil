@@ -63,6 +63,62 @@ func TestKeyCommand_Run(t *testing.T) {
 	}
 }
 
+func TestKeyCommand_Run_NamespaceOverride(t *testing.T) {
+	t.Parallel()
+
+	for _, from := range []string{"json", "gql", "encoded", "proto"} {
+		input := getExpected(from)
+		t.Run("From"+strings.ToUpper(from), func(t *testing.T) {
+			t.Parallel()
+
+			for _, to := range []string{"json", "gql", "encoded", "proto"} {
+				t.Run("To"+strings.ToUpper(to), func(t *testing.T) {
+					t.Parallel()
+					stdin := strings.NewReader(input)
+					expected := getExpectedWithNamespace(to)
+
+					stdout := strings.Builder{}
+					cmd := &convert.KeyCommand{From: from, To: to, Namespace: "ns1"}
+					if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+						t.Fatal(err)
+					}
+
+					assertKeyOutput(t, to, expected, stdout.String())
+				})
+			}
+		})
+	}
+
+	// The cloud SDK's Encode reads the namespace from the root ancestor, so a
+	// leaf-only override used to vanish from encoded output of multi-level
+	// keys. Decode the encoded output and assert every level carries the
+	// override.
+	t.Run("EncodedOutputKeepsNamespaceOnAncestors", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"kind":"Baz","name":"BazName2","parent":{"kind":"Foo","name":"FooName2"}}`)
+		stdout := strings.Builder{}
+		cmd := &convert.KeyCommand{From: "json", To: "encoded", Namespace: "ns1"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		key, err := datastore.DecodeKey(strings.TrimSuffix(stdout.String(), "\n"))
+		if err != nil {
+			t.Fatalf("encoded output is not decodable: %v", err)
+		}
+		if key.Namespace != "ns1" {
+			t.Errorf("leaf namespace = %q, want %q", key.Namespace, "ns1")
+		}
+		if key.Parent == nil {
+			t.Fatal("parent key is missing")
+		}
+		if key.Parent.Namespace != "ns1" {
+			t.Errorf("parent namespace = %q, want %q", key.Parent.Namespace, "ns1")
+		}
+	})
+}
+
 func TestKeyCommand_Run_AutoFormatRejectsIncompleteDetectionPrefix(t *testing.T) {
 	t.Parallel()
 
@@ -131,6 +187,39 @@ func getExpected(format string) string {
 			"path%3A+%7B%0A++kind%3A+%22Foo%22%0A++name%3A+%22FooName1%22%0A%7D%0A",
 			"path%3A+%7B%0A++kind%3A+%22Bar%22%0A++id%3A+1%0A%7D%0A",
 			"path%3A+%7B%0A++kind%3A+%22Foo%22%0A++name%3A+%22FooName2%22%0A%7D%0Apath%3A+%7B%0A++kind%3A+%22Baz%22%0A++name%3A+%22BazName2%22%0A%7D%0A",
+		}, "\n")
+	default:
+		panic("unknown format: " + format)
+	}
+}
+
+// getExpectedWithNamespace returns the same keys as getExpected with the
+// namespace "ns1" applied to every level of each key path.
+func getExpectedWithNamespace(format string) string {
+	switch format {
+	case "gql":
+		return strings.Join([]string{
+			`KEY(NAMESPACE("ns1")Foo,"FooName1")`,
+			`KEY(NAMESPACE("ns1")Bar,1)`,
+			`KEY(NAMESPACE("ns1")Foo,"FooName2",Baz,"BazName2")`,
+		}, "\n")
+	case "json":
+		return strings.Join([]string{
+			`{"kind":"Foo","name":"FooName1","namespace":"ns1"}`,
+			`{"kind":"Bar","id":1,"namespace":"ns1"}`,
+			`{"kind":"Baz","name":"BazName2","parent":{"kind":"Foo","name":"FooName2","namespace":"ns1"},"namespace":"ns1"}`,
+		}, "\n")
+	case "encoded":
+		return strings.Join([]string{
+			"CgUiA25zMRIPCgNGb28aCEZvb05hbWUx",
+			"CgUiA25zMRIHCgNCYXIQAQ",
+			"CgUiA25zMRIPCgNGb28aCEZvb05hbWUyEg8KA0JhehoIQmF6TmFtZTI",
+		}, "\n")
+	case "proto":
+		return strings.Join([]string{
+			"partition_id%3A+%7B%0A++namespace_id%3A+%22ns1%22%0A%7D%0Apath%3A+%7B%0A++kind%3A+%22Foo%22%0A++name%3A+%22FooName1%22%0A%7D%0A",
+			"partition_id%3A+%7B%0A++namespace_id%3A+%22ns1%22%0A%7D%0Apath%3A+%7B%0A++kind%3A+%22Bar%22%0A++id%3A+1%0A%7D%0A",
+			"partition_id%3A+%7B%0A++namespace_id%3A+%22ns1%22%0A%7D%0Apath%3A+%7B%0A++kind%3A+%22Foo%22%0A++name%3A+%22FooName2%22%0A%7D%0Apath%3A+%7B%0A++kind%3A+%22Baz%22%0A++name%3A+%22BazName2%22%0A%7D%0A",
 		}, "\n")
 	default:
 		panic("unknown format: " + format)

@@ -16,7 +16,7 @@ import (
 type KeyCommand struct {
 	From      string `name:"from" enum:"json,gql,encoded,proto,auto" default:"auto" help:"Source key format"`
 	To        string `name:"to" enum:"json,gql,encoded,proto" default:"encoded" help:"Result key format"`
-	Namespace string `short:"n" name:"namespace" help:"Override Cloud Datastore namespace" optional:""`
+	Namespace string `short:"n" name:"namespace" help:"Override Cloud Datastore namespace for the whole key path (empty value is ignored)" optional:""`
 }
 
 func (r *KeyCommand) Run(ctx context.Context, opts command.GlobalOptions) error {
@@ -35,7 +35,7 @@ func (r *KeyCommand) Run(ctx context.Context, opts command.GlobalOptions) error 
 
 		// override namespace
 		if r.Namespace != "" {
-			key.Namespace = r.Namespace
+			key.SetNamespace(r.Namespace)
 		}
 
 		err = writer.Write(key)
