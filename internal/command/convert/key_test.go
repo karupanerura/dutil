@@ -119,6 +119,53 @@ func TestKeyCommand_Run_NamespaceOverride(t *testing.T) {
 	})
 }
 
+func TestKeyCommand_Run_LongRecords(t *testing.T) {
+	t.Parallel()
+
+	// Records longer than bufio.Reader's default 4096-byte buffer used to be
+	// silently split by ReadLine's ignored isPrefix flag.
+	longName := strings.Repeat("a", 6000)
+	key := &datastore.Key{Kind: "Foo", Name: longName}
+	expected := `{"kind":"Foo","name":"` + longName + `"}`
+
+	inputs := map[string]string{
+		"gql":     `KEY(Foo,"` + longName + `")`,
+		"encoded": key.ToDatastore().Encode(),
+		"proto":   key.ToProtoEncoded(),
+	}
+	for from, input := range inputs {
+		if len(input) <= 4096 {
+			t.Fatalf("%s fixture is only %d bytes; it must exceed the 4096-byte buffer", from, len(input))
+		}
+		t.Run("From"+strings.ToUpper(from), func(t *testing.T) {
+			t.Parallel()
+
+			stdin := strings.NewReader(input + "\n")
+			stdout := strings.Builder{}
+			cmd := &convert.KeyCommand{From: from, To: "json"}
+			if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+				t.Fatal(err)
+			}
+
+			assertKeyOutput(t, "json", expected, stdout.String())
+		})
+	}
+
+	t.Run("CRLFAndMissingFinalNewline", func(t *testing.T) {
+		t.Parallel()
+
+		gql := inputs["gql"]
+		stdin := strings.NewReader(gql + "\r\n" + gql) // no trailing newline
+		stdout := strings.Builder{}
+		cmd := &convert.KeyCommand{From: "gql", To: "json"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		assertKeyOutput(t, "json", expected+"\n"+expected, stdout.String())
+	})
+}
+
 func TestKeyCommand_Run_AutoFormatRejectsIncompleteDetectionPrefix(t *testing.T) {
 	t.Parallel()
 

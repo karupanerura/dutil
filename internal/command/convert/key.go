@@ -2,8 +2,10 @@ package convert
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -98,13 +100,27 @@ func (r *jsonKeyReader) Read() (key *datastore.Key, err error) {
 	return
 }
 
+// readFullLine reads the next newline-terminated record without truncating
+// records longer than the bufio.Reader's internal buffer, unlike ReadLine.
+// The trailing "\n" or "\r\n" is stripped. A final unterminated record is
+// returned with a nil error; the following call reports io.EOF.
+func readFullLine(reader *bufio.Reader) ([]byte, error) {
+	line, err := reader.ReadBytes('\n')
+	if err != nil && (len(line) == 0 || !errors.Is(err, io.EOF)) {
+		return nil, err
+	}
+	line = bytes.TrimSuffix(line, []byte{'\n'})
+	line = bytes.TrimSuffix(line, []byte{'\r'})
+	return line, nil
+}
+
 type gqlKeyReader struct {
 	reader    *bufio.Reader
 	keyParser *parser.KeyParser
 }
 
 func (r *gqlKeyReader) Read() (*datastore.Key, error) {
-	line, _, err := r.reader.ReadLine()
+	line, err := readFullLine(r.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +132,7 @@ type encodedKeyReader struct {
 }
 
 func (r *encodedKeyReader) Read() (*datastore.Key, error) {
-	line, _, err := r.reader.ReadLine()
+	line, err := readFullLine(r.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +144,7 @@ type protoKeyReader struct {
 }
 
 func (r *protoKeyReader) Read() (*datastore.Key, error) {
-	line, _, err := r.reader.ReadLine()
+	line, err := readFullLine(r.reader)
 	if err != nil {
 		return nil, err
 	}
