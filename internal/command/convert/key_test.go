@@ -63,6 +63,29 @@ func TestKeyCommand_Run(t *testing.T) {
 	}
 }
 
+func TestKeyCommand_Run_AutoFormatWithLeadingWhitespace(t *testing.T) {
+	t.Parallel()
+
+	// Detection used to inspect exactly the first four raw bytes, so leading
+	// whitespace broke JSON/GQL/proto detection entirely.
+	for _, from := range []string{"json", "gql", "encoded", "proto"} {
+		t.Run("From"+strings.ToUpper(from), func(t *testing.T) {
+			t.Parallel()
+
+			stdin := strings.NewReader("\n\t  " + getExpected(from))
+			expected := getExpected("json")
+
+			stdout := strings.Builder{}
+			cmd := &convert.KeyCommand{From: "auto", To: "json"}
+			if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+				t.Fatal(err)
+			}
+
+			assertKeyOutput(t, "json", expected, stdout.String())
+		})
+	}
+}
+
 func TestKeyCommand_Run_NamespaceOverride(t *testing.T) {
 	t.Parallel()
 
@@ -182,6 +205,16 @@ func TestKeyCommand_Run_AutoFormatRejectsIncompleteDetectionPrefix(t *testing.T)
 		{
 			name:    "short input",
 			input:   "abc",
+			wantErr: io.ErrUnexpectedEOF,
+		},
+		{
+			name:    "whitespace only",
+			input:   " \t\r\n",
+			wantErr: io.EOF,
+		},
+		{
+			name:    "whitespace then short input",
+			input:   "  ab",
 			wantErr: io.ErrUnexpectedEOF,
 		},
 	}

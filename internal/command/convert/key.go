@@ -72,23 +72,42 @@ func newKeyReader(format string, reader io.Reader) (keyReader, error) {
 	}
 }
 
+// detectFormat inspects the first four significant bytes of the stream to
+// decide the key format. Leading whitespace (spaces, tabs, CR, LF) is skipped
+// and consumed so the downstream reader starts at the first record. Whitespace
+// after the stream head is, as before, the per-format parser's business.
 func detectFormat(reader io.Reader) (string, io.Reader, error) {
+	br := bufio.NewReader(reader)
+	for {
+		b, err := br.ReadByte()
+		if err != nil {
+			// Whitespace-only input has no record, like empty input: io.EOF.
+			return "", nil, err
+		}
+		if b != ' ' && b != '\t' && b != '\r' && b != '\n' {
+			if err := br.UnreadByte(); err != nil {
+				return "", nil, err
+			}
+			break
+		}
+	}
+
 	var buffer [4]byte
-	if _, err := io.ReadFull(reader, buffer[:]); err != nil {
+	if _, err := io.ReadFull(br, buffer[:]); err != nil {
 		return "", nil, err
 	}
 
 	header := string(buffer[:])
 	if header[0] == '{' {
-		return "json", io.MultiReader(strings.NewReader(header), reader), nil
+		return "json", io.MultiReader(strings.NewReader(header), br), nil
 	}
 	if header[3] == '(' {
-		return "gql", io.MultiReader(strings.NewReader(header), reader), nil
+		return "gql", io.MultiReader(strings.NewReader(header), br), nil
 	}
 	if header[0] == 'p' && header[1] == 'a' && ((header[2] == 'r' && header[3] == 't') || (header[2] == 't' && header[3] == 'h')) {
-		return "proto", io.MultiReader(strings.NewReader(header), reader), nil
+		return "proto", io.MultiReader(strings.NewReader(header), br), nil
 	}
-	return "encoded", io.MultiReader(strings.NewReader(header), reader), nil
+	return "encoded", io.MultiReader(strings.NewReader(header), br), nil
 }
 
 type jsonKeyReader struct {
