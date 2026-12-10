@@ -148,7 +148,7 @@ func mutationValue(obj rawObject, path string) (v Value, err error) {
 		}
 		var e EmbeddedEntity
 		if k := embedded["key"]; k != nil {
-			e.Key, err = mutationKey(k, p+".key", true)
+			e.Key, err = mutationKey(k, p+".key", false)
 			if err != nil {
 				return
 			}
