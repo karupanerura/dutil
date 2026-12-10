@@ -2,11 +2,9 @@ package io
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/karupanerura/dutil/internal/command"
 	"github.com/karupanerura/dutil/internal/datastore"
-	"io"
 	"log"
 )
 
@@ -18,24 +16,19 @@ type UpsertCommand struct {
 }
 
 func (r *UpsertCommand) Run(ctx context.Context, opts command.GlobalOptions) error {
+	entities, err := readMutationInput(opts.Stdin, "upsert")
+	if err != nil {
+		return err
+	}
 	client, err := r.DatastoreOptions.CreateClient(ctx)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
 
-	var entities []*datastore.Entity
 	var keys datastore.Keys
-	decoder := json.NewDecoder(opts.Stdin)
-	for {
-		var entity *datastore.Entity
-		if err := decoder.Decode(&entity); err == io.EOF {
-			break
-		} else if err != nil {
-			return err
-		}
+	for _, entity := range entities {
 		keys = append(keys, entity.Key)
-		entities = append(entities, entity)
 	}
 
 	// pre confirmation
