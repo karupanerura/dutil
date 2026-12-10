@@ -2,11 +2,9 @@ package io
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/karupanerura/dutil/internal/command"
 	"github.com/karupanerura/dutil/internal/datastore"
-	"io"
 	"log"
 )
 
@@ -18,6 +16,10 @@ type UpdateCommand struct {
 }
 
 func (r *UpdateCommand) Run(ctx context.Context, opts command.GlobalOptions) error {
+	entities, err := readMutationInput(opts.Stdin, "update")
+	if err != nil {
+		return err
+	}
 	client, err := r.DatastoreOptions.CreateClient(ctx)
 	if err != nil {
 		return err
@@ -26,14 +28,7 @@ func (r *UpdateCommand) Run(ctx context.Context, opts command.GlobalOptions) err
 
 	var keys datastore.Keys
 	var mutations []*datastore.Mutation
-	decoder := json.NewDecoder(opts.Stdin)
-	for {
-		var entity *datastore.Entity
-		if err := decoder.Decode(&entity); err == io.EOF {
-			break
-		} else if err != nil {
-			return err
-		}
+	for _, entity := range entities {
 		keys = append(keys, entity.Key)
 		mutations = append(mutations, datastore.NewUpdate(entity.Key.ToDatastore(), entity))
 	}
