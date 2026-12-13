@@ -90,7 +90,7 @@ func getFileWriterMapper(def io.Writer) kong.Mapper {
 			writer = def
 		} else {
 			path = kong.ExpandPath(path)
-			writer, err = os.OpenFile(path, os.O_WRONLY, os.ModeType)
+			writer, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 			if err != nil {
 				return err
 			}
