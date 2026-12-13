@@ -147,13 +147,19 @@ func (r *jsonReader[T]) Iter() iter.Seq2[T, error] {
 	}
 }
 
-func keyToTableEntryIter(decoder jsonRecordDecoder) iter.Seq2[tableEntry, error] {
+func keyToTableEntryIter(decoder *datastore.JSONDecoder) iter.Seq2[tableEntry, error] {
 	return func(yield func(tableEntry, error) bool) {
 		reader := &jsonReader[*datastore.Key]{decoder: decoder}
 
 		for key, err := range reader.Iter() {
 			if err != nil {
 				yield(tableEntry{}, err)
+				return
+			}
+			if key == nil {
+				// Unlike a null entity, which lookup writes for a missing
+				// one, no command writes a null key.
+				yield(tableEntry{}, decoder.RecordError(errors.New("expected key object, got null")))
 				return
 			}
 			if !yield(keyToTableEntry(key), nil) {
@@ -191,7 +197,7 @@ func keyToTableEntry(key *datastore.Key) (entry tableEntry) {
 	return
 }
 
-func entityToTableEntryReader(decoder jsonRecordDecoder) iter.Seq2[tableEntry, error] {
+func entityToTableEntryReader(decoder *datastore.JSONDecoder) iter.Seq2[tableEntry, error] {
 	return func(yield func(tableEntry, error) bool) {
 		reader := &jsonReader[*datastore.Entity]{decoder: decoder}
 
@@ -319,7 +325,7 @@ func appendToTableEntryFromProperty(entry *tableEntry, prefix string, prop datas
 	}
 }
 
-func explainToTableEntryReader(decoder jsonRecordDecoder) iter.Seq2[tableEntry, error] {
+func explainToTableEntryReader(decoder *json.Decoder) iter.Seq2[tableEntry, error] {
 	return func(yield func(tableEntry, error) bool) {
 		reader := &jsonReader[*datastore.ExplainMetrics]{decoder: decoder}
 

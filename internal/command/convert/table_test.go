@@ -370,6 +370,12 @@ func TestTableCommand_Run_InvalidInput(t *testing.T) {
 			want:  "record 2, offset 105: unexpected EOF",
 		},
 		{
+			name:  "null key",
+			from:  "key",
+			input: `{"kind":"Foo","name":"foo"}` + "\n" + `null`,
+			want:  "record 2: expected key object, got null",
+		},
+		{
 			name:  "key field of the wrong type",
 			from:  "key",
 			input: `{"kind":"Foo","name":"foo"}` + "\n" + `{"kind":"Foo","id":"1"}`,
