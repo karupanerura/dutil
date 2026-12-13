@@ -24,18 +24,19 @@ type TableCommand struct {
 }
 
 func (r *TableCommand) Run(ctx context.Context, opts command.GlobalOptions) error {
-	var iterate func(*json.Decoder) iter.Seq2[tableEntry, error]
+	var entries iter.Seq2[tableEntry, error]
 	switch r.From {
 	case "key":
-		iterate = keyToTableEntryIter
+		entries = keyToTableEntryIter(datastore.NewJSONDecoder(opts.Stdin))
 	case "entity":
-		iterate = entityToTableEntryReader
+		entries = entityToTableEntryReader(datastore.NewJSONDecoder(opts.Stdin))
 	case "explain":
-		iterate = explainToTableEntryReader
+		// Explain metrics are a type of the client library, not a part of
+		// dutil's own format, so they keep the decoding they were written for.
+		entries = explainToTableEntryReader(json.NewDecoder(opts.Stdin))
 	}
 
-	decoder := json.NewDecoder(opts.Stdin)
-	for table, err := range buildTables(iterate(decoder), r.MaxTableRows) {
+	for table, err := range buildTables(entries, r.MaxTableRows) {
 		if err != nil {
 			return err
 		}
@@ -119,8 +120,13 @@ func (b *tableBuilder) initTable(e tableEntry) {
 	b.rows = 1
 }
 
+// jsonRecordDecoder reads a stream of JSON records one at a time.
+type jsonRecordDecoder interface {
+	Decode(v any) error
+}
+
 type jsonReader[T any] struct {
-	decoder *json.Decoder
+	decoder jsonRecordDecoder
 }
 
 func (r *jsonReader[T]) Iter() iter.Seq2[T, error] {
@@ -141,7 +147,7 @@ func (r *jsonReader[T]) Iter() iter.Seq2[T, error] {
 	}
 }
 
-func keyToTableEntryIter(decoder *json.Decoder) iter.Seq2[tableEntry, error] {
+func keyToTableEntryIter(decoder jsonRecordDecoder) iter.Seq2[tableEntry, error] {
 	return func(yield func(tableEntry, error) bool) {
 		reader := &jsonReader[*datastore.Key]{decoder: decoder}
 
@@ -185,7 +191,7 @@ func keyToTableEntry(key *datastore.Key) (entry tableEntry) {
 	return
 }
 
-func entityToTableEntryReader(decoder *json.Decoder) iter.Seq2[tableEntry, error] {
+func entityToTableEntryReader(decoder jsonRecordDecoder) iter.Seq2[tableEntry, error] {
 	return func(yield func(tableEntry, error) bool) {
 		reader := &jsonReader[*datastore.Entity]{decoder: decoder}
 
@@ -313,7 +319,7 @@ func appendToTableEntryFromProperty(entry *tableEntry, prefix string, prop datas
 	}
 }
 
-func explainToTableEntryReader(decoder *json.Decoder) iter.Seq2[tableEntry, error] {
+func explainToTableEntryReader(decoder jsonRecordDecoder) iter.Seq2[tableEntry, error] {
 	return func(yield func(tableEntry, error) bool) {
 		reader := &jsonReader[*datastore.ExplainMetrics]{decoder: decoder}
 

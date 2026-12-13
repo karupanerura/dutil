@@ -2,7 +2,6 @@ package io
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/karupanerura/dutil/internal/command"
 	"github.com/karupanerura/dutil/internal/datastore"
@@ -26,7 +25,7 @@ func (r *UpdateCommand) Run(ctx context.Context, opts command.GlobalOptions) err
 
 	var keys datastore.Keys
 	var mutations []*datastore.Mutation
-	decoder := json.NewDecoder(opts.Stdin)
+	decoder := datastore.NewJSONDecoder(opts.Stdin)
 	for {
 		var entity *datastore.Entity
 		if err := decoder.Decode(&entity); err == io.EOF {

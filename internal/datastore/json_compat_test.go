@@ -17,7 +17,7 @@ import (
 // decodeJSONEntities reads a stream of entity records the way the commands do.
 func decodeJSONEntities(input string) ([]*Entity, error) {
 	var entities []*Entity
-	decoder := json.NewDecoder(strings.NewReader(input))
+	decoder := NewJSONDecoder(strings.NewReader(input))
 	for {
 		var entity *Entity
 		if err := decoder.Decode(&entity); errors.Is(err, io.EOF) {

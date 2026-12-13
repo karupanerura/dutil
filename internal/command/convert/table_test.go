@@ -334,3 +334,62 @@ func TestTableCommand_Run(t *testing.T) {
 		}
 	})
 }
+
+func TestTableCommand_Run_InvalidInput(t *testing.T) {
+	t.Parallel()
+
+	const validEntity = `{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"value","type":"string","value":"bar"}]}`
+	tests := []struct {
+		name  string
+		from  string
+		input string
+		want  string
+	}{
+		{
+			name:  "entity value of the wrong type",
+			from:  "entity",
+			input: validEntity + "\n" + `{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"value","type":"array","value":[{"type":"int","value":"bar"}]}]}`,
+			want:  "record 2, properties[0].value[0].value: expected integer, got string",
+		},
+		{
+			name:  "entity value that is null instead of a zero value",
+			from:  "entity",
+			input: `{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"value","type":"key","value":null}]}`,
+			want:  "record 1, properties[0].value: must not be null",
+		},
+		{
+			name:  "entity with a duplicate member name",
+			from:  "entity",
+			input: `{"key":{"kind":"Foo","name":"foo"},"key":{"kind":"Bar","name":"bar"}}`,
+			want:  `record 1, offset 35: duplicate object member name "key"`,
+		},
+		{
+			name:  "truncated entity",
+			from:  "entity",
+			input: validEntity + "\n" + `{"key":`,
+			want:  "record 2, offset 105: unexpected EOF",
+		},
+		{
+			name:  "key field of the wrong type",
+			from:  "key",
+			input: `{"kind":"Foo","name":"foo"}` + "\n" + `{"kind":"Foo","id":"1"}`,
+			want:  "record 2, id: expected integer, got string",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdout := strings.Builder{}
+			cmd := &convert.TableCommand{From: tt.from}
+			err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: strings.NewReader(tt.input), Stdout: &stdout})
+			if err == nil {
+				t.Fatalf("Run() succeeded with output %q, want an error", stdout.String())
+			}
+			if df := cmp.Diff(tt.want, err.Error()); df != "" {
+				t.Errorf("unexpected error (-want +got):\n%s", df)
+			}
+		})
+	}
+}

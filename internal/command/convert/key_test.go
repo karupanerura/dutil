@@ -2,6 +2,7 @@ package convert_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -82,6 +83,28 @@ func TestKeyCommand_Run_AutoFormatWithLeadingWhitespace(t *testing.T) {
 			}
 
 			assertKeyOutput(t, "json", expected, stdout.String())
+		})
+	}
+}
+
+func TestKeyCommand_Run_AutoFormatKeepsJSONErrorOffsets(t *testing.T) {
+	t.Parallel()
+
+	// Detection skips leading whitespace, which must still count in the byte
+	// offset of a JSON syntax error.
+	const whitespace = "\n\t  \r\n"
+	const input = whitespace + `{"kind":"foo","id":1}` + "\n" + `{"kind":"foo","id":!}`
+	want := fmt.Sprintf("record 2, offset %d: invalid character '!' at start of value", strings.Index(input, "!"))
+
+	for _, from := range []string{"json", "auto"} {
+		t.Run("From"+strings.ToUpper(from), func(t *testing.T) {
+			t.Parallel()
+
+			cmd := &convert.KeyCommand{From: from, To: "json"}
+			err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: strings.NewReader(input), Stdout: &strings.Builder{}})
+			if err == nil || err.Error() != want {
+				t.Errorf("Run() error = %v, want %q", err, want)
+			}
 		})
 	}
 }
