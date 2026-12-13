@@ -1,4 +1,4 @@
-FROM golang:1.26.5-bookworm as builder
+FROM golang:1.27.5-trixie as builder
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ COPY ./ ./
 
 RUN go build -o dutil .
 
-FROM gcr.io/distroless/base-debian12
+FROM gcr.io/distroless/base-debian13
 
 COPY --from=builder /app/dutil /
 ENTRYPOINT ["/dutil"]
