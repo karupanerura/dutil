@@ -38,7 +38,9 @@ func (r *TableCommand) Run(ctx context.Context, opts command.GlobalOptions) erro
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(opts.Stdout, table.Draw())
+		if _, err := fmt.Fprintln(opts.Stdout, table.Draw()); err != nil {
+			return err
+		}
 	}
 	return nil
 }

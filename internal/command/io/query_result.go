@@ -13,8 +13,12 @@ func writeQueryResult(stdout io.Writer, encoder *json.Encoder, keyFormatter data
 	if keysOnly {
 		key := keyFormatter.FormatKey(datastore.FromDatastoreKey(key))
 		if s, ok := key.(string); ok {
-			_, _ = io.WriteString(stdout, s)
-			_, _ = io.WriteString(stdout, "\n")
+			if _, err := io.WriteString(stdout, s); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(stdout, "\n"); err != nil {
+				return err
+			}
 			return nil
 		}
 		return encoder.Encode(key)
