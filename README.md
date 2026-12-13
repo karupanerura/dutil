@@ -298,6 +298,7 @@ Flags:
 ## Format
 
 This command dumps and upsert (insert or update) with [JSON Lines](https://jsonlines.org/) format.
+`dutil io lookup`, `dutil io query` and `dutil io gql` write it, and `dutil io insert`, `dutil io update`, `dutil io upsert` and `dutil convert table` read it.
 The JSONs format written in TypeScript is following:
 
 ### Key
@@ -321,9 +322,12 @@ Entity is a datastore entity.
 ```typescript
 type Entity = {
     key: Key
-    properties: Property[]
+    properties?: Property[] // omitted in the output for an entity without properties
 }
 ```
+
+`dutil io lookup --with-metadata` adds a `metadata` member.
+`dutil convert table` shows it. The commands that write to Datastore read it like the rest of the record, so it must be well-formed, but they do not write it.
 
 ### Property
 
@@ -357,16 +361,13 @@ type Value = {
     value: string // RFC3339 format
 } | {
     type: "entity"
-    value: Property[] | {
-        key: Key
-        properties: Property[]
+    value: Property[] | { // the object form is written for an embedded entity with a key
+        key?: Key
+        properties?: Property[]
     }
 } | {
     type: "float"
     value: number // float64
-} | {
-    type: "array"
-    value: []Value
 } | {
     type: "geo"
     value: GeoPoint // Explained in subsequent sections
@@ -378,7 +379,7 @@ type Value = {
     value: Key
 } | {
     type: "null"
-    value: null
+    value?: null
 } | {
     type: "string"
     value: string
@@ -395,3 +396,34 @@ type GeoPoint = {
     lng: number // float64
 }
 ```
+
+### Input validation
+
+`dutil io insert`, `dutil io update` and `dutil io upsert` read and validate the whole input before they connect to Datastore, ask for confirmation or write anything.
+If any record is invalid, the command fails and nothing is written, also with `--force`.
+
+An error names the record by its 1-based number, and the invalid member by its path in the record.
+Malformed or truncated JSON is reported with the byte offset in the whole input instead:
+
+```
+invalid input: record 2, properties[0].value[1].value: expected string, got number
+invalid input: record 2, key: id and name are mutually exclusive
+invalid input: record 3, offset 214: unexpected EOF
+```
+
+Every record must match the format above: a `value` has the JSON type that its `type` declares, and is `null` or omitted only for the type `null`.
+Member names are matched case-insensitively and unknown members are ignored.
+A duplicate member name in an object and invalid UTF-8 are errors.
+`dutil convert table` reads its input with the same decoder and reports these errors the same way.
+
+In addition, `dutil io insert`, `dutil io update` and `dutil io upsert` require that:
+
+- Every record is an entity with a `key`. The `null` that `dutil io lookup` writes for a key without an entity is rejected like any other record that is not an entity.
+- A key has a non-empty `kind` and at most one of `id` and `name`. Every ancestor key has an `id` or a `name`, and the same `namespace` as its child.
+- The key of an entity may have neither `id` nor `name` for `insert` and `upsert`, in which case Datastore allocates an ID. `update` needs the `id` or the `name`, and so does a value of the type `key`. The key of an embedded entity is optional and may have neither.
+- The property names of an entity, and of each embedded entity, are non-empty and unique. `__key__` is not a property name.
+- An array does not directly contain another array.
+- The `lat` of a geo point is between -90 and 90, and its `lng` between -180 and 180.
+
+Limits of the Datastore service, such as the size of an indexed string, are not checked in advance.
+They are reported after the confirmation, when the transaction is built or committed, and nothing is written in that case either.
