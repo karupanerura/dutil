@@ -60,6 +60,127 @@ func TestTableCommand_Run(t *testing.T) {
 		}
 	})
 
+	t.Run("FromKeyChunked", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(strings.Join([]string{
+			`{"kind":"Foo","name":"n1"}`,
+			`{"kind":"Foo","name":"n2"}`,
+			`{"kind":"Foo","name":"n3"}`,
+			`{"kind":"Foo","name":"n4"}`,
+			`{"kind":"Foo","name":"n5"}`,
+		}, "\n"))
+
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "key", MaxTableRows: 2}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+
+| Kind | Name |
++------+------+
+| Foo  | n1   |
+| Foo  | n2   |
++------+------+
++------+------+
+| Kind | Name |
++------+------+
+| Foo  | n3   |
+| Foo  | n4   |
++------+------+
++------+------+
+| Kind | Name |
++------+------+
+| Foo  | n5   |
++------+------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected chunked table convert from key: %s", df)
+		}
+	})
+
+	t.Run("FromKeyWithNamespace", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(strings.Join([]string{
+			`{"kind":"Foo","name":"FooName1","namespace":"ns1"}`,
+			`{"kind":"Foo","name":"FooName2","namespace":"ns1"}`,
+			`{"kind":"Baz","name":"BazName1","namespace":"ns1","parent":{"kind":"Foo","name":"FooName1","namespace":"ns1"}}`,
+			`{"kind":"Baz","name":"BazName2","namespace":"ns1","parent":{"kind":"Foo","name":"FooName2","namespace":"ns1"}}`,
+		}, "\n"))
+
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "key"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+-----------+------+----------+
+| Namespace | Kind | Name     |
++-----------+------+----------+
+| ns1       | Foo  | FooName1 |
+| ns1       | Foo  | FooName2 |
++-----------+------+----------+
++-----------+------+----------+------+----------+
+| Namespace | Kind | Name     | Kind | Name     |
++-----------+------+----------+------+----------+
+| ns1       | Foo  | FooName1 | Baz  | BazName1 |
+| ns1       | Foo  | FooName2 | Baz  | BazName2 |
++-----------+------+----------+------+----------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from namespaced key: %s", df)
+		}
+	})
+
+	t.Run("FromIncompleteKey", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(strings.Join([]string{
+			`{"kind":"Foo"}`,
+			`{"kind":"Bar"}`,
+		}, "\n"))
+
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "key"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+
+| Kind |
++------+
+| Foo  |
+| Bar  |
++------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from incomplete key: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithNamespacedKey", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo","namespace":"ns1"},"properties":[{"name":"value","type":"string","value":"bar"}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+-----------+------+------+-------+
+| Namespace | Kind | Name | value |
++-----------+------+------+-------+
+| ns1       | Foo  | foo  | bar   |
++-----------+------+------+-------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from entity with namespaced key: %s", df)
+		}
+	})
+
 	t.Run("FromMissingEntity", func(t *testing.T) {
 		t.Parallel()
 
@@ -93,6 +214,48 @@ func TestTableCommand_Run(t *testing.T) {
 `
 		if df := cmp.Diff(expected, stdout.String()); df != "" {
 			t.Errorf("expected table convert from keyless embedded entity: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithNestedEmbeddedEntities", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"a","type":"entity","value":[{"name":"b","type":"entity","value":[{"name":"c","type":"string","value":"deep"}]}]}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+-------+
+| Kind | Name | a.b.c |
++------+------+-------+
+| Foo  | foo  | deep  |
++------+------+-------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from nested embedded entities: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithArrayOfEmbeddedEntities", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"arr","type":"array","value":[{"type":"entity","value":[{"name":"v","type":"string","value":"x"}]},{"type":"entity","value":[{"name":"v","type":"string","value":"y"}]}]}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+----------+----------+
+| Kind | Name | arr[0].v | arr[1].v |
++------+------+----------+----------+
+| Foo  | foo  | x        | y        |
++------+------+----------+----------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from array of embedded entities: %s", df)
 		}
 	})
 

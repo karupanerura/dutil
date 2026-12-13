@@ -1,6 +1,7 @@
 package datastore
 
 import (
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -17,6 +18,14 @@ type Key struct {
 	Name      string `json:"name,omitempty"`
 	Parent    *Key   `json:"parent,omitempty"`
 	Namespace string `json:"namespace,omitempty"`
+}
+
+// SetNamespace sets namespace on the key and all of its ancestors so the
+// whole key path stays in a single partition.
+func (k *Key) SetNamespace(namespace string) {
+	for ; k != nil; k = k.Parent {
+		k.Namespace = namespace
+	}
 }
 
 func (k *Key) ToDatastore() *datastore.Key {
@@ -121,7 +130,11 @@ func ParseTextProtoKey(b []byte) (*Key, error) {
 	if err := prototext.Unmarshal(b, &key); err != nil {
 		return nil, err
 	}
-	return FromProtoKey(&key), nil
+	target := FromProtoKey(&key)
+	if target == nil {
+		return nil, errors.New("proto key has an empty path")
+	}
+	return target, nil
 }
 
 func FromProtoKey(src *datastorepb.Key) *Key {
