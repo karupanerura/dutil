@@ -279,4 +279,58 @@ func TestTableCommand_Run(t *testing.T) {
 			t.Errorf("expected table convert from keyed embedded entity: %s", df)
 		}
 	})
+
+	t.Run("FromEntityWithEveryValueType", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo"},"properties":[` +
+			`{"name":"a","type":"array","value":[{"type":"int","value":1},{"type":"null","value":null}]},` +
+			`{"name":"b","type":"blob","value":"aGk="},` +
+			`{"name":"c","type":"bool","value":true},` +
+			`{"name":"d","type":"timestamp","value":"2024-01-02T03:04:05Z"},` +
+			`{"name":"e","type":"float","value":1.5},` +
+			`{"name":"f","type":"geo","value":{"lat":1,"lng":2}},` +
+			`{"name":"g","type":"int","value":-5},` +
+			`{"name":"h","type":"key","value":{"kind":"Bar","id":1,"namespace":"ns1"}},` +
+			`{"name":"i","type":"null","value":null},` +
+			`{"name":"j","type":"string","value":"s"}` +
+			`]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+------+------+----------+------+-------------------------------+-----+-----------------------------------+----+----------------------------+------+---+
+| Kind | Name | a[0] | a[1] |        b |    c |                             d |   e |                                 f | g  | h                          | i    | j |
++------+------+------+------+----------+------+-------------------------------+-----+-----------------------------------+----+----------------------------+------+---+
+| Foo  | foo  |    1 | NULL | b64"aGk" | true | 2024-01-02 03:04:05 +0000 UTC | 1.5 | geo(lat: 1.000000, lng: 2.000000) | -5 | KEY(NAMESPACE("ns1")Bar,1) | NULL | s |
++------+------+------+------+----------+------+-------------------------------+-----+-----------------------------------+----+----------------------------+------+---+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from entity with every value type: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithoutKey", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":null,"properties":[{"name":"value","type":"string","value":"bar"}]}` + "\n" + `{"properties":[{"name":"value","type":"string","value":"baz"}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+-------+
+| value |
++-------+
+| bar   |
+| baz   |
++-------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from entity without key: %s", df)
+		}
+	})
 }
