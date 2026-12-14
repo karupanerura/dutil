@@ -54,7 +54,7 @@ type keyReader interface {
 func newKeyReader(format string, reader io.Reader) (keyReader, error) {
 	switch format {
 	case "json":
-		return &jsonKeyReader{decoder: json.NewDecoder(reader)}, nil
+		return &jsonKeyReader{decoder: datastore.NewJSONDecoder(reader)}, nil
 	case "gql":
 		return &gqlKeyReader{reader: bufio.NewReader(reader), keyParser: &parser.KeyParser{}}, nil
 	case "encoded":
@@ -76,8 +76,12 @@ func newKeyReader(format string, reader io.Reader) (keyReader, error) {
 // decide the key format. Leading whitespace (spaces, tabs, CR, LF) is skipped
 // and consumed so the downstream reader starts at the first record. Whitespace
 // after the stream head is, as before, the per-format parser's business.
+//
+// JSON is the exception: its errors carry byte offsets into the stream, so the
+// JSON reader gets as many spaces as were skipped in front of the first record.
 func detectFormat(reader io.Reader) (string, io.Reader, error) {
 	br := bufio.NewReader(reader)
+	var skipped int64
 	for {
 		b, err := br.ReadByte()
 		if err != nil {
@@ -90,6 +94,7 @@ func detectFormat(reader io.Reader) (string, io.Reader, error) {
 			}
 			break
 		}
+		skipped++
 	}
 
 	var buffer [4]byte
@@ -99,7 +104,7 @@ func detectFormat(reader io.Reader) (string, io.Reader, error) {
 
 	header := string(buffer[:])
 	if header[0] == '{' {
-		return "json", io.MultiReader(strings.NewReader(header), br), nil
+		return "json", io.MultiReader(io.LimitReader(spaces{}, skipped), strings.NewReader(header), br), nil
 	}
 	if header[3] == '(' {
 		return "gql", io.MultiReader(strings.NewReader(header), br), nil
@@ -110,8 +115,18 @@ func detectFormat(reader io.Reader) (string, io.Reader, error) {
 	return "encoded", io.MultiReader(strings.NewReader(header), br), nil
 }
 
+// spaces is an endless stream of spaces.
+type spaces struct{}
+
+func (spaces) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = ' '
+	}
+	return len(p), nil
+}
+
 type jsonKeyReader struct {
-	decoder *json.Decoder
+	decoder *datastore.JSONDecoder
 }
 
 func (r *jsonKeyReader) Read() (*datastore.Key, error) {
@@ -122,7 +137,7 @@ func (r *jsonKeyReader) Read() (*datastore.Key, error) {
 	if key == nil {
 		// A JSON null would otherwise flow through as a nil key and either
 		// serialize as literal null or crash the other writers.
-		return nil, errors.New("invalid key: JSON null")
+		return nil, r.decoder.RecordError(errors.New("expected key object, got null"))
 	}
 	return key, nil
 }
