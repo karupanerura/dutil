@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"unsafe"
 
 	"cloud.google.com/go/datastore"
@@ -47,29 +48,101 @@ func extractPrivateField[T any](sv reflect.Value, fieldName string) T {
 	return cfv.Interface().(T)
 }
 
-func (c *LowLevelClient) GetMetadata(ctx context.Context, key *datastore.Key) (*EntityMetadata, error) {
-	res, err := c.lc.Lookup(ctx, &datastorepb.LookupRequest{
-		ProjectId:  c.dataset,
-		DatabaseId: c.databaseID,
-		Keys:       []*datastorepb.Key{c.toLowLevelKey(key)},
-	})
-	if err != nil {
-		return nil, err
+// MaxLookupKeys is the largest number of keys that one Datastore lookup
+// request accepts.
+const MaxLookupKeys = 1000
+
+// maxLookupAttemptsWithoutProgress bounds how many lookup requests in a row
+// may return only deferred keys before GetMetadataMulti gives up.
+const maxLookupAttemptsWithoutProgress = 5
+
+// GetMetadataMulti returns the metadata of each key, in the order of keys.
+// The metadata of a missing entity is nil. Keys are looked up in batches of
+// at most MaxLookupKeys, and keys that Datastore defers are retried.
+func (c *LowLevelClient) GetMetadataMulti(ctx context.Context, keys []*datastore.Key) ([]*EntityMetadata, error) {
+	metas := make([]*EntityMetadata, len(keys))
+	for start := 0; start < len(keys); start += MaxLookupKeys {
+		end := min(start+MaxLookupKeys, len(keys))
+		if err := c.lookupMetadata(ctx, keys[start:end], metas[start:end]); err != nil {
+			return nil, err
+		}
+	}
+	return metas, nil
+}
+
+func (c *LowLevelClient) lookupMetadata(ctx context.Context, keys []*datastore.Key, dst []*EntityMetadata) error {
+	indexes := make(map[string][]int, len(keys))
+	pending := make([]*datastorepb.Key, 0, len(keys))
+	for i, key := range keys {
+		lowLevelKey := c.toLowLevelKey(key)
+		id := lowLevelKeyID(lowLevelKey)
+		if _, ok := indexes[id]; !ok {
+			pending = append(pending, lowLevelKey)
+		}
+		indexes[id] = append(indexes[id], i)
 	}
 
-	if len(res.Deferred) != 0 {
-		return c.GetMetadata(ctx, key)
-	}
-	if len(res.Found) == 0 {
-		return nil, fmt.Errorf("key=%s is not found", key.String())
-	}
+	attemptsWithoutProgress := 0
+	for len(pending) != 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
-	e := res.Found[0]
-	return &EntityMetadata{
-		CreateTime: e.CreateTime.AsTime(),
-		UpdateTime: e.UpdateTime.AsTime(),
-		Version:    e.Version,
-	}, nil
+		res, err := c.lc.Lookup(ctx, &datastorepb.LookupRequest{
+			ProjectId:  c.dataset,
+			DatabaseId: c.databaseID,
+			Keys:       pending,
+		})
+		if err != nil {
+			return err
+		}
+
+		for _, result := range res.Found {
+			id := lowLevelKeyID(result.GetEntity().GetKey())
+			idx, ok := indexes[id]
+			if !ok {
+				return fmt.Errorf("lookup returned a key that was not requested: %v", result.GetEntity().GetKey())
+			}
+			meta := &EntityMetadata{
+				CreateTime: result.CreateTime.AsTime(),
+				UpdateTime: result.UpdateTime.AsTime(),
+				Version:    result.Version,
+			}
+			for _, i := range idx {
+				dst[i] = meta
+			}
+		}
+		// Missing entities keep nil metadata.
+
+		if len(res.Found) == 0 && len(res.Missing) == 0 && len(res.Deferred) != 0 {
+			attemptsWithoutProgress++
+			if attemptsWithoutProgress >= maxLookupAttemptsWithoutProgress {
+				return fmt.Errorf("lookup deferred %d keys %d times in a row", len(res.Deferred), attemptsWithoutProgress)
+			}
+		} else {
+			attemptsWithoutProgress = 0
+		}
+		pending = res.Deferred
+	}
+	return nil
+}
+
+// lowLevelKeyID identifies a key by its namespace and path, which is how keys
+// in a lookup response are matched with the requested ones.
+func lowLevelKeyID(key *datastorepb.Key) string {
+	var b strings.Builder
+	b.WriteString(key.GetPartitionId().GetNamespaceId())
+	for _, el := range key.GetPath() {
+		b.WriteString("\x00")
+		b.WriteString(el.GetKind())
+		switch id := el.GetIdType().(type) {
+		case *datastorepb.Key_PathElement_Id:
+			fmt.Fprintf(&b, "\x00i%d", id.Id)
+		case *datastorepb.Key_PathElement_Name:
+			fmt.Fprintf(&b, "\x00n%s", id.Name)
+		}
+	}
+	return b.String()
 }
 
 func (c *LowLevelClient) toLowLevelKey(src *datastore.Key) *datastorepb.Key {
