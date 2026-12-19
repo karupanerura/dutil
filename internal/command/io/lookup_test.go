@@ -36,7 +36,8 @@ func newEmulatorLookupCommand(t *testing.T) (*LookupCommand, *clouddatastore.Cli
 	if projectID == "" {
 		projectID = "dutil-test"
 	}
-	namespace := fmt.Sprintf("%s-%d", strings.ReplaceAll(t.Name(), "/", "-"), time.Now().UnixNano())
+	// Namespaces allow only letters, digits, '.', '_' and '-'.
+	namespace := fmt.Sprintf("lookup-%d", time.Now().UnixNano())
 
 	client, err := clouddatastore.NewClient(t.Context(), projectID)
 	if err != nil {
