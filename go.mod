@@ -10,6 +10,7 @@ require (
 	github.com/mattn/go-tty v0.0.8
 	github.com/syohex/go-texttable v0.0.0-20200919024338-eae5d131ba28
 	google.golang.org/api v0.318.0
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -46,5 +47,4 @@ require (
 	google.golang.org/genproto v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
-	google.golang.org/grpc v1.86.0 // indirect
 )
