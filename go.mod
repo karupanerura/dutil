@@ -3,19 +3,19 @@ module github.com/karupanerura/dutil
 go 1.27.5
 
 require (
-	cloud.google.com/go/datastore v1.28.1
+	cloud.google.com/go/datastore v1.29.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/google/go-cmp v0.7.0
 	github.com/karupanerura/gqlparser v0.0.2
 	github.com/mattn/go-tty v0.0.8
 	github.com/syohex/go-texttable v0.0.0-20200919024338-eae5d131ba28
-	google.golang.org/api v0.318.0
+	google.golang.org/api v0.319.0
 	google.golang.org/protobuf v1.36.12
 )
 
 require (
 	cloud.google.com/go v0.123.0 // indirect
-	cloud.google.com/go/auth v0.24.6 // indirect
+	cloud.google.com/go/auth v0.24.7 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
