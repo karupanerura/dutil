@@ -10,7 +10,11 @@ import (
 
 var OverrideTTY string
 
-func confirm(message string) bool {
+// confirm asks the user a yes/no question. It is a variable so that tests can
+// observe and answer confirmations without a terminal.
+var confirm = confirmOnTTY
+
+func confirmOnTTY(message string) bool {
 	var t *tty.TTY
 	var err error
 	if OverrideTTY == "" {

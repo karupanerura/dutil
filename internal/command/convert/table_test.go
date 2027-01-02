@@ -279,4 +279,123 @@ func TestTableCommand_Run(t *testing.T) {
 			t.Errorf("expected table convert from keyed embedded entity: %s", df)
 		}
 	})
+
+	t.Run("FromEntityWithEveryValueType", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":{"kind":"Foo","name":"foo"},"properties":[` +
+			`{"name":"a","type":"array","value":[{"type":"int","value":1},{"type":"null","value":null}]},` +
+			`{"name":"b","type":"blob","value":"aGk="},` +
+			`{"name":"c","type":"bool","value":true},` +
+			`{"name":"d","type":"timestamp","value":"2024-01-02T03:04:05Z"},` +
+			`{"name":"e","type":"float","value":1.5},` +
+			`{"name":"f","type":"geo","value":{"lat":1,"lng":2}},` +
+			`{"name":"g","type":"int","value":-5},` +
+			`{"name":"h","type":"key","value":{"kind":"Bar","id":1,"namespace":"ns1"}},` +
+			`{"name":"i","type":"null","value":null},` +
+			`{"name":"j","type":"string","value":"s"}` +
+			`]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+------+------+------+------+----------+------+-------------------------------+-----+-----------------------------------+----+----------------------------+------+---+
+| Kind | Name | a[0] | a[1] |        b |    c |                             d |   e |                                 f | g  | h                          | i    | j |
++------+------+------+------+----------+------+-------------------------------+-----+-----------------------------------+----+----------------------------+------+---+
+| Foo  | foo  |    1 | NULL | b64"aGk" | true | 2024-01-02 03:04:05 +0000 UTC | 1.5 | geo(lat: 1.000000, lng: 2.000000) | -5 | KEY(NAMESPACE("ns1")Bar,1) | NULL | s |
++------+------+------+------+----------+------+-------------------------------+-----+-----------------------------------+----+----------------------------+------+---+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from entity with every value type: %s", df)
+		}
+	})
+
+	t.Run("FromEntityWithoutKey", func(t *testing.T) {
+		t.Parallel()
+
+		stdin := strings.NewReader(`{"key":null,"properties":[{"name":"value","type":"string","value":"bar"}]}` + "\n" + `{"properties":[{"name":"value","type":"string","value":"baz"}]}`)
+		stdout := strings.Builder{}
+		cmd := &convert.TableCommand{From: "entity"}
+		if err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: stdin, Stdout: &stdout}); err != nil {
+			t.Fatal(err)
+		}
+
+		expected := `+-------+
+| value |
++-------+
+| bar   |
+| baz   |
++-------+
+`
+		if df := cmp.Diff(expected, stdout.String()); df != "" {
+			t.Errorf("expected table convert from entity without key: %s", df)
+		}
+	})
+}
+
+func TestTableCommand_Run_InvalidInput(t *testing.T) {
+	t.Parallel()
+
+	const validEntity = `{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"value","type":"string","value":"bar"}]}`
+	tests := []struct {
+		name  string
+		from  string
+		input string
+		want  string
+	}{
+		{
+			name:  "entity value of the wrong type",
+			from:  "entity",
+			input: validEntity + "\n" + `{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"value","type":"array","value":[{"type":"int","value":"bar"}]}]}`,
+			want:  "record 2, properties[0].value[0].value: expected integer, got string",
+		},
+		{
+			name:  "entity value that is null instead of a zero value",
+			from:  "entity",
+			input: `{"key":{"kind":"Foo","name":"foo"},"properties":[{"name":"value","type":"key","value":null}]}`,
+			want:  "record 1, properties[0].value: must not be null",
+		},
+		{
+			name:  "entity with a duplicate member name",
+			from:  "entity",
+			input: `{"key":{"kind":"Foo","name":"foo"},"key":{"kind":"Bar","name":"bar"}}`,
+			want:  `record 1, offset 35: duplicate object member name "key"`,
+		},
+		{
+			name:  "truncated entity",
+			from:  "entity",
+			input: validEntity + "\n" + `{"key":`,
+			want:  "record 2, offset 105: unexpected EOF",
+		},
+		{
+			name:  "null key",
+			from:  "key",
+			input: `{"kind":"Foo","name":"foo"}` + "\n" + `null`,
+			want:  "record 2: expected key object, got null",
+		},
+		{
+			name:  "key field of the wrong type",
+			from:  "key",
+			input: `{"kind":"Foo","name":"foo"}` + "\n" + `{"kind":"Foo","id":"1"}`,
+			want:  "record 2, id: expected integer, got string",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdout := strings.Builder{}
+			cmd := &convert.TableCommand{From: tt.from}
+			err := cmd.Run(t.Context(), command.GlobalOptions{Stdin: strings.NewReader(tt.input), Stdout: &stdout})
+			if err == nil {
+				t.Fatalf("Run() succeeded with output %q, want an error", stdout.String())
+			}
+			if df := cmp.Diff(tt.want, err.Error()); df != "" {
+				t.Errorf("unexpected error (-want +got):\n%s", df)
+			}
+		})
+	}
 }

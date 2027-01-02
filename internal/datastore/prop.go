@@ -1,7 +1,7 @@
 package datastore
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 
 	"cloud.google.com/go/datastore"
@@ -43,16 +43,18 @@ func (p *Property) toDatastoreProperty() (prop datastore.Property) {
 	return
 }
 
-func (p *Property) UnmarshalJSON(b []byte) error {
-	var box struct {
+// UnmarshalJSONFrom reads the name and noIndex members together with the
+// members of the embedded Value, whose own method would otherwise be promoted
+// and drop them.
+func (p *Property) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	var fields struct {
+		jsonValueFields
 		Name    string `json:"name"`
-		NoIndex bool   `json:"noIndex,omitempty"`
+		NoIndex bool   `json:"noIndex"`
 	}
-	if err := json.Unmarshal(b, &box); err != nil {
+	if err := decodeJSONObject(dec, &fields); err != nil {
 		return err
 	}
-	p.Name = box.Name
-	p.NoIndex = box.NoIndex
-
-	return p.Value.UnmarshalJSON(b)
+	p.Name, p.NoIndex = fields.Name, fields.NoIndex
+	return p.Value.decodeJSON(dec.StackPointer(), fields.jsonValueFields)
 }
